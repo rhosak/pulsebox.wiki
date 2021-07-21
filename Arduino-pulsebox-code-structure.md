@@ -1,4 +1,50 @@
-# Code blocks used to build up the sequence .ino source code
+# Starting from an empty `.ino` file
+An empty Arduino `.ino` source code file looks like this:
+
+```C
+void setup() {
+  // put your setup code here, to run once:
+
+}
+
+void loop() {
+  // put your main code here, to run repeatedly:
+
+}
+```
+
+The `setup()` function is used for Arduino configuration, whereas the `loop()` function is intended for code that is run on repeat indefinitely.
+
+# Setting up the pulsebox with `setup()`
+
+## Disabling interrupts
+A pulsebox is an application where timing accuracy is critical. However, if the Arduino received an interrupt during a pulse sequence, other code would be executed immediately and the timing of the sequence would be thrown off. To prevent this, we disable interrupts. First we iterate through all numbered Arduino pins and detach any possible interrupts:
+
+```C
+for (int i=1; i<=78; i++)
+   detachInterrupt(i);
+```
+
+As a next step we disable interrupts in this way:
+```C
+void __disable_irq(void);
+```
+
+__Note: whether or not the second step is redundant was not tested. During development and testing, no effect of an interrupt was observed.__
+
+## Pulsebox pin configuration
+As discussed in [sss](../Pulsebox-channel-to-pin-mappings)
+
+to configure the pins of the Arduino board, set up serial communication, etc.
+We will use `setup()` to set our pulsebox pins as outputs and enable writing to them. Also, we will configure the pulsebox to run in one of two modes: (1) _triggered_ mode when the pulsebox waits for _start_ signal on its _trigger pin_ to start the pulse sequence, and (2) _continuous/repeat_ mode, when the sequence is being repeated over and over again, with an optional _delay_ being inserted between repetitions.
+
+The `loop()` is intended for code that the Arduino runs on repeat indefinitely. We will not use the `loop()` function here and keep it empty:
+
+```C
+void loop() {
+   ;
+}
+```
 
 A multi-channel digital pulse sequence can be broken down into two parts (or _events_):
 
