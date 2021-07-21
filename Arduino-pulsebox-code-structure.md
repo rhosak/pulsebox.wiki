@@ -13,9 +13,34 @@ void loop() {
 }
 ```
 
-The `setup()` function is used for Arduino configuration, whereas the `loop()` function is intended for code that is run on repeat indefinitely.
+The `setup()` function is used for Arduino configuration, whereas the `loop()` function is intended for code that is run on repeat indefinitely. As we will see later, we will not use the `loop()` function and instead define our own function `sequence()` for the pulse sequence.
 
 # Setting up the pulsebox with `setup()`
+First we show the complete `setup()` block for _triggered_ and _continuous/repeat_ mode of pulsebox operation and then we discuss its key parts in detail:
+```C
+/* Triggered mode */
+void setup() {
+   for (int i=1; i<=78; i++)
+      detachInterrupt(i);
+   void __disable_irq(void);
+   REG_PIOC_OER = 0b11111101001111111110;
+   REG_PIOC_OWER = 0b11111101001111111110;
+   attachInterrupt(52, sequence, RISING);
+}
+
+/* Continuous/repeat mode */
+void setup() {
+   for (int i=1; i<=78; i++)
+      detachInterrupt(i);
+   void __disable_irq(void);
+   REG_PIOC_OER = 0b11111101001111111110;
+   REG_PIOC_OWER = 0b11111101001111111110;
+   while(1) {
+      sequence();
+      delay(1);
+   }
+}
+```
 
 ## Disabling interrupts
 A pulsebox is an application where timing accuracy is critical. However, if the Arduino received an interrupt during a pulse sequence, other code would be executed immediately and the timing of the sequence would be thrown off. To prevent this, we disable interrupts. First we iterate through all numbered Arduino pins and detach any possible interrupts:
@@ -30,35 +55,76 @@ As a next step we disable interrupts in this way:
 void __disable_irq(void);
 ```
 
-__Note: whether or not the second step is redundant was not tested. During development and testing, no effect of an interrupt was observed.__
+_Note: whether or not the second step is redundant was not tested. During development and testing, no effect of an interrupt was observed._
 
 ## Pulsebox pin configuration
-As discussed in [sss](../Pulsebox-channel-to-pin-mappings)
+Arduino Due has 79 numbered pins, from 0 to 78. The [Arduino pin mapping table](https://www.arduino.cc/en/Hacking/PinMappingSAM3X) in the Arduino documentation shows their function. Any pin labeled 'Digital Pin' can be used as a pulsebox pin. The pin `n` could be set to output with the Arduino function:
+```C
+pinMode(n, OUTPUT);
+```
+In principle, we could iterate over all pulsebox pins and set them to `OUTPUT`. We will choose a different approach, which will be especially advantageous later when we discuss writing into the digital pins.
 
-to configure the pins of the Arduino board, set up serial communication, etc.
-We will use `setup()` to set our pulsebox pins as outputs and enable writing to them. Also, we will configure the pulsebox to run in one of two modes: (1) _triggered_ mode when the pulsebox waits for _start_ signal on its _trigger pin_ to start the pulse sequence, and (2) _continuous/repeat_ mode, when the sequence is being repeated over and over again, with an optional _delay_ being inserted between repetitions.
+### Low-level access to digital pins of SAM3X8E
 
-The `loop()` is intended for code that the Arduino runs on repeat indefinitely. We will not use the `loop()` function here and keep it empty:
+The Atmel SAM3X8E MCU (on which Arduino Due is built) divides its pin IO (PIO) into distinct PORTs: A, B, C, and D. Consulting the [Arduino pin mapping table](https://www.arduino.cc/en/Hacking/PinMappingSAM3X) reveals for example that the Arduino pin 0 is internally pin 8 of PORT A: PA8. Similarly, Arduino pin 1 is mapped to PA9. However, Arduino pin 2 belongs to PORT B: PB25.
+
+Each SAM3X8E PIO PORT has numerous 32-bit registers, where n-th bit of the register corresponds to the n-th pin of the given PORT. The `REG_PIOC_OER` is the _output enable register_ for PORT C. If we decide that all the pulsebox pins belong to PIO PORT C (as is the case with this pulsebox implementation), we can set all relevant pins to `OUTPUT` mode with one instruction just by setting the appropriate `REG_PIOC_OER` bits to 1:
 
 ```C
-void loop() {
-   ;
+REG_PIOC_OER = 0b11111101001111111110;
+```
+Then we use the `REG_PIOC_OWER` _output write enable register_ to enable writing to the same pins:
+```C
+REG_PIOC_OER = 0b11111101001111111110;
+```
+See [Pulsebox channel to pin mappings](../Pulsebox-channel-to-pin-mappings) for the reasoning behind the specific PORT and pin choice.
+
+## Configuration of the pulsebox mode
+### Triggered mode
+In this case we attach an interrupt to a chosen Arduino pin we will call the _trigger pin_. When a _rising edge_ (e. g. change from the `LOW` state to `HIGH` state) occurs on the trigger pin, the pulse sequence, described in the `sequence()` function, is produced.
+```C
+attachInterrupt(trigger_pin, sequence, RISING);
+```
+The trigger_pin above is specified in Arduino notation and should be between 0 and 78. The trigger pin should not be identical to any pulsebox pins.
+
+### Continuous/repeat mode
+Here we simply use an endless loop to run the `sequence()` function. An optional delay is inserted between the consecutive runs of `sequence()`. This delay is facilitated by the Arduino `delay(n)` function, which produces a delay of n milliseconds:
+```C
+while(1) {
+   sequence();
+   delay(delay_milliseconds);
 }
 ```
+_Note: If more accurate delay between sequences is needed, a different approach to delay should be employed._
 
-A multi-channel digital pulse sequence can be broken down into two parts (or _events_):
+# The pulsebox sequence: `sequence()`
+The contents of the `sequence()` function can be understood from this trivial example of a single-channel, single-pulse sequence:
+```C
+void sequence()  {
+   REG_PIOC_ODSR = 0b10;  /* pulsebox channel 1 (PORT C pin 2) HIGH */
+   asm volatile (
+      "MOVW R1, #0xa\n"  /* 10 iterations */
+      "MOVT R1, #0x0\n"
+      "LOOP0:\n\t"
+      "NOP\n\t"
+      "SUB R1, #1\n\t"
+      "CMP R1, #0\n\t"
+      "BNE LOOP0\n"
+   );
+   REG_PIOC_ODSR = 0b0; /* pulsebox channel 1 (PORT C pin 2) LOW */
+}
+```
+Any multi-channel digital pulse sequence can be broken down into two parts (or _events_):
 
 1. **State change**: when the state (`HIGH`/`LOW`) of one or more output channels is changed
 2. **Delay**: A period of time between state changes
 
-These two events have their corresponding code blocks &mdash; pieces of Arduino Due code. By composing these code blocks into one large `.ino` source code file the Arduino Due can produce pulse sequences.
-
 ## State change
-The state change is made by writing into the `REG_PIOC_ODSR` register. For example, to set channels 1 and 2 to `HIGH`, we use the following `C` statement:
+Here we use the low-level SAM3X8E register `REG_PIOC_ODSR` to enable changing the status of all the pulsebox pins at once. For example, to set channels 1 and 2 to `HIGH`, we use the following `C` statement:
 ```C
 REG_PIOC_ODSR = 0b101;
 ```
-For our example, channel 1 is mapped to `PORTC` bit 1 and channel 2 to bit 3.
+For our example, channel 1 is mapped to `PORTC` bit 1 and channel 2 to bit 3, according to the [Pulsebox channel to pin mappings](../Pulsebox-channel-to-pin-mappings).
 
 ## Delay
 If our pulsebox code consisted only of state change code blocks, we would find that the actual state changes, when measured on an oscilloscope, would be separated by a two-clock interval (for the default 84 MHz master clock of Arduino Due, this is about 24 ns). If we wish to have more control over the delay between state changes, we need to add a delay code block. Here we present two approaches, each suitable for a different scenario.
@@ -165,3 +231,42 @@ asm volatile(
 ##### Resources for the assembly language for Arduino Due's Atmel SAM3X8E MCU.
 
 The manual for the used MCU---with details on the `ASM` instruction set---is a useful reference when playing around with the `ASM` delay loops. Arduino Due is based on the Atmel SAM3X8E MCU. [Here is the link to the datasheet](http://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-11057-32-bit-Cortex-M3-Microcontroller-SAM3X-SAM3A_Datasheet.pdf). The instruction set summary starts on [page 81](http://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-11057-32-bit-Cortex-M3-Microcontroller-SAM3X-SAM3A_Datasheet.pdf#G2.1069810).
+
+# Putting it all together
+The following working `.ino` code produces a simple single-channel, single-pulse sequence running repeatedly (in the continuous mode) with a delay of 1 ms between repetitions.
+
+```C
+void setup() {
+   for (int i=1; i<=78; i++)
+      detachInterrupt(i);
+   void __disable_irq(void);
+   REG_PIOC_OER = 0b11111101001111111110;
+   REG_PIOC_OWER = 0b11111101001111111110;
+   while(1) {
+      sequence();
+      delay(1);
+   }
+}
+
+void sequence()  {
+   REG_PIOC_ODSR = 0b1010;
+   asm volatile (
+      "MOVW R1, #0xa\n"
+      "MOVT R1, #0x0\n"
+      "LOOP0:\n\t"
+      "NOP\n\t"
+      "SUB R1, #1\n\t"
+      "CMP R1, #0\n\t"
+      "BNE LOOP0\n"
+   );
+   REG_PIOC_ODSR = 0b0;
+}
+
+void loop() {
+   ;
+}
+```
+
+# Handy tools to make creating `.ino` sequence source code easier
+
+TODO: link to codeblocks
