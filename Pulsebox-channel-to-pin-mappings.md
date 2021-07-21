@@ -60,4 +60,4 @@ PORTC bit | Arduino pin | Mapped pin name
 ## Trigger channel
 Currently on Arduino pin 52. The trigger pin does not have to belong to the same `PORT` as the pulsebox pins. Again, we have chosen pin 52 because of its proximity to the pulsebox pins.
 
-![The pulsebox pins and trigger pin layout](examples/pins.png)
+![The pulsebox pins and trigger pin layout](images/pins.png)
