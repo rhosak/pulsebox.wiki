@@ -3,8 +3,12 @@ This wiki is dedicated to the Arduino Due pulsebox - a device that produces mult
 ![Example sequence](images/example_sequence.png)
 
 ## Core concepts
+- [Events](../Events)
+   - The two fundamental 'events': state change and delay.
 - [Arduino pulsebox code structure](../Arduino-pulsebox-code-structure)
-   - See how the Arduino code accomplishes digital pin state changes with precise and flexible spacing
+   - See how the two fundamental events are realized using Arduino Due code.
+
+## Software
 - [Code blocks](../Code-blocks)
    - Understand the elementary blocks we use to make up the `.ino` source code
 
